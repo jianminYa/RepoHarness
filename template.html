@@ -1,0 +1,229 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>RepoHarness · Agent 实验复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#183330;background:#f2f5f3;font:14px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1220px;margin:auto;padding:24px 28px}header{background:#102f2c;color:white}header>div{padding-bottom:0}
+h1,h2,h3,p{margin:0 0 10px}h1{font-size:25px;letter-spacing:-.6px}h2{font-size:19px}h3{font-size:16px}
+small,.muted{color:#536d67;font-size:13px}.brand{color:#91e0be;letter-spacing:1.3px;font:600 12px monospace;float:right;margin-top:10px}
+nav,.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}nav{margin-top:16px;gap:24px}
+button,select,input{font:inherit;color:inherit;background:white;border:1px solid #cddbd6;border-radius:7px;padding:6px 12px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover,select:hover{border-color:#20815d;background:#f1fbf5}
+nav button,nav button:hover{background:none;border:0;border-radius:0;padding:10px 0 12px;color:#abc9be;border-bottom:3px solid transparent}
+nav button.active,nav button:hover{color:white;border-color:#7ee3b5}
+.box,.kpis article{background:white;border:1px solid #dae3de;border-radius:12px;padding:19px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:16px 0}.kpis article{margin:0;padding:14px 16px}
+.kpis strong{display:block;font-size:25px;letter-spacing:-.5px}.kpis article:first-child{background:#14624f;color:white;border-color:#14624f}
+.kpis article:first-child small{color:#c3eedc}.bar+div{margin-top:12px}.scroll{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse;text-align:right}
+td,th{padding:9px 11px;border-bottom:1px solid #edf1ef}th{color:#516c65;font-size:13px;background:#f3f7f5}
+tr:hover{background:#f7faf8}td:first-child,th:first-child{text-align:left}td button{padding:2px 7px}
+.good,.link{color:#00694e;font-weight:650}.link{background:none;border:0;padding:0}.bad{color:#ab4624}.active:not(nav button){background:#166550;color:white}
+.tag{display:inline-block;padding:2px 9px;background:#e2f1ea;color:#155943;border-radius:6px;margin:2px 5px 2px 0;font-size:13px}
+.alert{color:#894322;background:#fff1de}.strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:5px;margin:16px 0}
+.strip button{font-size:12px;padding:9px 1px;overflow-wrap:anywhere}.strip b{display:block;font-size:16px}
+.strip .mark{border-bottom:3px solid #d8884d}.note{background:#eef6f2;border-left:3px solid #318265;padding:13px 16px;margin:14px 0}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}code{font-size:13px;overflow-wrap:anywhere}summary{font-weight:600}
+@media(max-width:850px){.kpis{grid-template-columns:repeat(2,1fr)}.kpis article:first-child{grid-column:1/-1}.split{display:block}main,header>div{padding:15px 12px}.box{padding:12px}header>div{padding-bottom:0}nav{gap:14px}.brand{display:none}nav button{font-size:13px}}
+</style>
+<header><div><span class="brand">OFFLINE  /  OUTCOME V1</span><h1>RepoHarness <span style="font-weight:400;color:#c4ded4">· Agent 实验复盘</span></h1>
+<nav id="nav"><button>实验总览</button><button>轨迹诊断</button><button>策略准出</button><button>检查点实验</button><button>源码片段对照</button></nav></div></header>
+<main>
+<div class="bar" style="margin-bottom:18px">
+<strong>两分钟演示</strong>
+<button id="recovery15976">01　15976 · 从失败编辑恢复</button>
+<button id="reject22456">02　22456 · 拦截新增错交</button>
+</div>
+<section>
+<h2>最终补丁通过了独立验收吗？</h2>
+<p class="muted">按逻辑轨迹计数，先看修复，再看主动交付与成本。任务池、运行器和共享前缀各异，跨批次汇总仅描述覆盖范围。</p>
+<div class="bar"><select aria-label="批次" id="batch"></select><select aria-label="仓库" id="repo"></select><select aria-label="策略" id="arm"></select><select aria-label="结果或事件" id="rule"></select><button id="reset">重置</button></div>
+<div id="kpis" class="kpis"></div>
+<div class="box">
+<div class="bar"><h3 id="coverage"></h3><button id="browse">查看筛选轨迹 →</button></div>
+<div id="groups" class="scroll"></div>
+<p class="muted">点击策略查看逐轮记录。每解成本为组内所有轨迹已知输入与输出 Token 总和 ÷ 过测数，含筛选范围内的失败消耗。比较全程成本时请清除结果与事件筛选。≥ 表示有缺失，— 表示无解。</p></div>
+</section>
+<section hidden>
+<div class="box"><div class="bar"><button onclick="tab(0)">← 筛选</button><select aria-label="筛选内的轨迹" id="trace"></select><button id="next">下一条</button></div>
+<div id="detail"></div><div id="steps" class="strip"></div><div class="note" id="focus"></div></div>
+<div class="box"><h3>可观测事件 · 点击轮次复查</h3><div id="hits" class="scroll"></div>
+<p class="muted">独立验收只在停止后可见。终局标签锚定最后一次请求。工具信号不能单独证明失败原因，零退出也可能只读了源码。</p></div>
+</section>
+<section hidden>
+<div class="box"><div class="bar"><select aria-label="同批配对" id="pair"></select><button id="contract">提交接口</button><button id="guard">未触发</button><button id="external">SymPy 对照</button><button id="cross">Sphinx 对照</button><button id="hints">DSH 定位消融</button></div>
+<div id="decision"></div><div id="paired" class="scroll"></div>
+<p class="muted">仅在同批固定任务池配对，独立于总览筛选。共享整条路径不计分叉。点击结果可打开对应历史轨迹。</p></div>
+<div class="box"><h3>准出规则 · outcome-v1</h3>
+<p>任一题丢失已通过的补丁、新增错误提交或自主交付总数下降即拒绝。其余要求至少 5 题走不同路径且净增至少 2 题过测，才进入扩大评测。外部系统只作对照。</p>
+<details><summary id="regtitle"></summary><div class="scroll" id="reg"></div></details></div>
+</section>
+<section hidden>
+<div class="box"><h2>SymPy 15976 · 从同一检查点重新运行</h2>
+<p>开发阶段的真实续跑。每个检查点各有一组对照，只统计分叉后的消耗，不计入主实验。</p>
+<div class="bar"><button id="early">第 5 轮后 · 无变化编辑</button><button id="late">第 10 轮后 · 重复自测</button></div>
+<div id="branch"></div></div>
+<div class="box"><h3>Transfer · 事后模拟放宽提交校验</h3>
+<p>只重判当时的提交请求，未续跑模型。在兼容占位参数的基础上去掉断言要求，Pylint 4970 的错误补丁也会被放行。</p>
+<div id="cf" class="scroll"></div></div>
+<div class="box"><h3>SymPy 12489 · 仅查看源码</h3>开发分支 pace 第 11、12 轮的 test 虽然退出码为零，但 AST 命中了只读命令。<button onclick="jump('delivery','base','sympy__sympy-12489')">查看同题早期重复搜索</button></div>
+</section>
+<section hidden>
+<div class="box">
+<h2>给出候选位置后，还需要展示源码吗？</h2>
+<p>前三次模型响应未产生编辑，且读搜结果没有覆盖任何候选区域时，向模型补充任务标题和最多三段当前源码。成功编辑后移除片段。独立验收仅在事后进行。</p>
+<div class="bar"><button id="newCases">新题验证</button><button id="devCases">失败题续跑</button></div>
+<div id="groundSummary"></div><div class="scroll" id="groundTable"></div>
+</div>
+<div class="box"><div class="bar"><select id="groundTask" aria-label="片段对照题号"></select></div><div id="groundReason"></div><div id="groundRows" class="scroll"></div>
+<div id="groundSteps"></div>
+<p class="muted">轮次按模型请求编号。高亮表示发出该次请求时附带了源码片段，列表只显示共同前缀后的有效响应。没有响应的请求计入用量缺失。通过轮次来自事后重放，运行时不可见。</p>
+</div></section>
+<footer class="muted">deepseek-v4.1-flash　·　本地干净快照验收　·　每题每策略单次采样　·　离线审阅</footer>
+</main>
+<script type="application/json" id="payload">__PAYLOAD__</script>
+<script>
+'use strict'
+const D=JSON.parse(document.getElementById('payload').textContent), $=id=>document.getElementById(id)
+const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:1}), cost=(n,m)=>n==null?'—':(m?'≥ ':'')+fmt(m?Math.floor(n):Math.round(n))
+const opts=(id,items)=>$(id).replaceChildren(...items.map(([v,s])=>new Option(s,v)))
+const table=(heads,rows)=>'<table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+const outcome=r=>r.strict?'严格交付':r.auto?'自主过测':r.passed?'过测未交':r.stop==='finish'?'错误提交':r.nonempty?'未过测':'空补丁'
+const key=r=>r.batch+'/'+r.arm
+const page=[...document.querySelectorAll('section')], tabs=[...$('nav').children]
+function tab(i){page.forEach((s,j)=>{s.hidden=i!==j;tabs[j].classList.toggle('active',i===j)});window.scrollTo(0,0)}
+tabs.forEach((t,i)=>t.onclick=()=>tab(i))
+const filters=['batch','repo','arm','rule']
+opts('batch',[['','全部批次'],...Object.entries(D.batches).map(([k,v])=>[k,k+' · '+v])])
+opts('repo',[['','全部仓库'],...[...new Set(D.rows.map(r=>r.repo))].map(n=>[n,n])])
+function arms(){opts('arm',[['','全部策略'],...D.groups.filter(r=>!$('batch').value||r.batch===$('batch').value).map(r=>[key(r),key(r)])])}
+opts('rule',[['','全部结果与事件'],['fail','未通过验收'],['pass','通过验收'],['auto','自主过测'],['strict','严格交付'],...Object.entries(D.rules)])
+function match(r){
+ const b=$('batch').value,p=$('repo').value,a=$('arm').value,k=$('rule').value
+ return (!b||r.batch===b)&&(!p||r.repo===p)&&(!a||key(r)===a)&&(!k||(k==='fail'?!r.passed:k==='pass'?r.passed:['auto','strict'].includes(k)?r[k]:r.rules.includes(k)))
+}
+const count=(rows,k)=>rows.filter(r=>r[k]).length
+const ratio=(a,b)=>b?fmt(100*a/b)+'%':'—'
+function stats(rows){
+ const n=rows.length,t=rows.map(r=>r.elapsed).sort((a,b)=>a-b),a=count(rows,'passed'),m=count(rows,'unknown')
+ const tok=rows.reduce((s,r)=>s+r.tokens,0)
+ return ['<b class="good">'+a+' / '+n+'</b>　'+ratio(a,n),count(rows,'auto'),count(rows,'strict'),rows.filter(r=>r.rules.includes('bad_submit')).length,fmt((t[(n-1)>>1]+t[n>>1])/2),n-m+' / '+n,cost(tok,m),cost(a?tok/a:null,m)]
+}
+const heads=['策略','验收通过','自主过测','历史严格','错误提交','耗时中位 s','用量完整','总 Token','每解 Token']
+let subset=[]
+function refresh(){
+ subset=D.rows.filter(match)
+ const n=subset.length,a=count(subset,'passed'),calls=[...new Map(subset.flatMap(r=>r.steps.map(s=>[s.id,s]))).values()],m=calls.filter(s=>!s.usage).length
+ const cards=[['最终补丁通过',ratio(a,n),a+' / '+n+' 条逻辑轨迹'],['自主交付',count(subset,'auto'), '正常结束且通过'],['历史严格交付',count(subset,'strict'),'用量完整且预算内'],['去重请求',fmt(calls.length),m+' 次用量缺失'],['实际修复 Token',cost(calls.reduce((x,s)=>x+(s.usage?s.usage[0]+s.usage[1]:0),0),m),'共享前缀只计算一次']]
+ $('kpis').innerHTML=cards.map(([label,x,h])=>'<article>'+label+'<strong>'+x+'</strong><small>'+h+'</small></article>').join('')
+ const num=k=>new Set(subset.map(r=>r[k])).size
+ $('coverage').textContent=num('batch')+' 批 · '+num('repo')+' 个仓库 · '+num('task')+' 道题'
+ const rows=D.groups.map(g=>[g,subset.filter(r=>key(r)===key(g))]).filter(([g,r])=>r.length)
+ $('groups').innerHTML=n?table(heads,rows.map(([g,r])=>['<button class="link" data-key="'+key(g)+'">'+key(g)+(r[0].external?' · DSH':'')+'</button>',...stats(r)])):'没有匹配记录，可重置筛选。'
+ $('groups').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('arm').value=b.dataset.key; refresh();tab(1)})
+ opts('trace',subset.map((r,i)=>[i,r.task+'　'+key(r)+'　'+outcome(r)]))
+ $('browse').disabled=$('next').disabled=!n
+ detail()
+}
+filters.forEach(k=>$(k).onchange=()=>{if(k==='batch')arms();refresh()})
+function reset(){filters.forEach(k=>$(k).value='');arms();refresh()}
+$('reset').onclick=reset
+$('browse').onclick=()=>tab(1)
+function jump(b,a,t,step){
+ reset();$('trace').value=subset.findIndex(r=>r.batch===b&&r.arm===a&&r.task===t)
+ detail(step);tab(1)
+}
+function detail(step){
+ const r=subset[Number($('trace').value)]
+ if(!r){$('detail').textContent='没有匹配记录，请返回总览修改筛选。';for(const id of ['hits','steps','focus'])$(id).textContent='';return}
+ const h=r.hits,selected=h.find(x=>x.rule===$('rule').value)||h[0]
+ $('detail').innerHTML='<h2>'+r.task+'　<span class="tag '+(r.passed?'':'alert')+'">'+outcome(r)+'</span></h2><code>'+r.policy+'</code>　'+(r.external?'DeepSeek Harness':'RepoHarness')+'　指定用例 '+r.required+'　停止 '+r.stop+'　'+fmt(r.elapsed)+' s　输入 '+cost(r.input,r.unknown)+'　输出 '+cost(r.output,r.unknown)+'<br><small>'+(r.external?'未记录外部工具结果，重复、编辑及验证类事件不可判定。':'')+'有输出上限记录 '+r.coverage.cap_logged+' / '+r.steps.length+' 轮。缺字段时不可判定是否单次超限。</small>'
+ if(r.batch==='cross')$('detail').innerHTML+='<p>工具参数首次提及参考路径　'+(r.first_mention?'第 '+r.first_mention+' 轮':'未提及')+'　最终改动参考文件　'+(r.hit_file?'是':'否')+'　CoSIL 命中参考文件　'+(r.arm==='plain'?'未提供':r.prior_hit?'是':'否')+'</p>'
+ function show(i){
+   const e=r.steps[i-1]
+   Array.from($('steps').children).forEach((b,j)=>b.classList.toggle('active',j+1===i))
+   $('focus').innerHTML='<b>第 '+i+' 轮</b>　'+(e.ops.map(o=>o.tool+' → '+o.result+(o.signature?' · '+o.signature.slice(0,8):'')).join('　')||'没有工具记录')+'<br>请求 '+e.id+'　补丁版本 '+('version' in e?(e.version||'空补丁'):'未知')+'<br>'+(e.usage?'输入 '+fmt(e.usage[0])+'　输出 '+fmt(e.usage[1]):'用量缺失 '+(e.abort||''))+'　输出上限 '+(e.cap??'未知')+'<br>'+h.filter(x=>x.step===i).map(x=>'<span class="tag alert">'+D.rules[x.rule]+'</span>').join('')
+ }
+ $('steps').innerHTML=r.steps.map(e=>'<button class="'+(h.some(x=>x.step===e.step)?'mark':'')+'"><b>'+e.step+'</b>'+(e.ops.map(o=>o.tool).join(' + ')||'—')+'</button>').join('')
+ Array.from($('steps').children).forEach((b,i)=>b.onclick=()=>show(i+1))
+ $('hits').innerHTML=h.length?table(['轮次','事件','记录依据'],[...h].sort((a,b)=>a.step-b.step).map(x=>['<button data-i="'+x.step+'"># '+x.step+'</button>',D.rules[x.rule],x.evidence])):'可观测范围内无命中。'
+ $('hits').querySelectorAll('button').forEach(b=>b.onclick=()=>show(+b.dataset.i))
+ show(step||selected?.step||1)
+}
+$('trace').onchange=()=>detail()
+$('next').onclick=()=>{$('trace').selectedIndex=($('trace').selectedIndex+1)%subset.length;detail()}
+const names={hold:'证据不足',reject:'拒绝',pass:'进入扩评',comparison:'系统对照'}
+opts('pair',D.comparisons.map((c,i)=>[i,c.batch+'　'+c.left+' → '+c.right+'　· '+names[c.outcome]]))
+function compare(){
+ const c=D.comparisons[+$('pair').value],b=c.batch
+ const rows=a=>D.rows.filter(r=>r.batch===b&&r.arm===a),left=rows(c.left),right=rows(c.right)
+ let msg=c.outcome==='comparison'?'外部系统提示、工具和执行方式有差异。仅展示同池结果。':
+ !c.changed?'实际执行路径完全相同，不能归因于新策略。':
+ c.outcome==='reject'?'存在逐题退化、额外错误提交或自主交付下降。':
+ c.outcome==='hold'?'分叉题数或过测净增未达到扩评条件。':'只允许扩大评测。'
+ if(b==='prospective'&&c.right==='diff')msg='候选策略把自测放回原始快照复跑。两组各通过 6/12，22456 新增错误提交，22914 失去自主交付。按事后规则拒绝进入扩评。'
+ if(b==='cross')msg+=' 最终改动参考文件的题数为 '+count(left,'hit_file')+' → '+count(right,'hit_file')+'。8548 的原始五个候选均指向不存在的模块。本轮未干预。'
+ if(b==='contract')msg+=' 10673 新通过。9320 从严格交付变为过测未交，6903 主动交付但用量缺失。'
+ $('decision').innerHTML='<h2>'+names[c.outcome]+' · '+D.batches[b]+'</h2><code>'+left[0].policy+' → '+right[0].policy+'</code><div class="note">'+msg+'<br>实际分叉 '+c.changed+' / '+c.pairs.length+'　新增过测 '+c.gained.length+'　丢失 '+c.lost.length+'　自主交付变化 '+c.auto_delta+'　新增错交 '+c.new_wrong.length+'　双方用量完整 '+c.common+' 题</div><div class="scroll">'+table(heads,[[c.left,...stats(left)],[c.right,...stats(right)]])+'</div>'
+ if(b==='prospective'&&c.right==='diff'){
+   const btn=document.createElement('button')
+   btn.id='witness'
+   btn.textContent='复查 22456 · 第 12 轮提交 →'
+   btn.onclick=()=>jump('prospective','diff','sympy__sympy-22456',12)
+   $('decision').append(btn)
+ }
+ function cell(rs,id){
+   const r=rs.find(r=>r.task===id)
+   return '<button data-index="'+D.rows.indexOf(r)+'" class="'+(r.passed?'good':'bad')+'">'+outcome(r)+'</button>'
+ }
+ $('paired').innerHTML=table(['任务',c.left,c.right,'共享请求','结果变化'],c.pairs.map(p=>[p.id,cell(left,p.id),cell(right,p.id),p.same?'整条':p.shared,p.new_wrong?'新增错交':p.resolved>0?'新增过测':p.resolved<0?'丢失过测':p.autonomous?'交付变化':'过测数不变']))
+ $('paired').querySelectorAll('button').forEach(el=>el.onclick=()=>{let r=D.rows[el.dataset.index];jump(b,r.arm,r.task)})
+}
+function choose(batch,arm){$('pair').value=D.comparisons.findIndex(c=>c.batch===batch&&c.right===arm);compare()}
+$('pair').onchange=compare
+$('contract').onclick=()=>choose('contract','summary')
+$('guard').onclick=()=>choose('guard','follow')
+$('external').onclick=()=>choose('guard','cosil')
+$('cross').onclick=()=>choose('cross','cosil')
+$('hints').onclick=()=>{$('pair').value=D.comparisons.findIndex(c=>c.batch==='cross'&&c.left==='plain');compare()}
+$('regtitle').textContent='回归集 · '+D.regressions.filter(r=>r.passed).length+' / '+D.regressions.length+' 通过'
+$('reg').innerHTML=table(['输入','规则','预期','实际'],D.regressions.map(r=>[r.source,r.rule,JSON.stringify(r.expected),JSON.stringify(r.actual)]))
+function branch(late){
+ $('early').classList.toggle('active',!late);$('late').classList.toggle('active',late)
+ const rows=late?D.examples.repeat:D.examples.recovery
+ $('branch').innerHTML='<div class="note">'+(late?'evidence 分支已有正确补丁。识别同一版本重复的断言检查并提醒提交，补丁保持不变。':'base 分支已连续两次提交无变化编辑。compact 从后续请求视图移除失败的调用与返回，保留原始检查点并提示缩小替换范围。')+'</div><div class="scroll">'+table(['续跑','补丁验收','停止','请求','后续 Token','逐轮结果'],rows.map(r=>[r.mode,r.accepted?'通过':'未通过',r.stop,r.calls,fmt(r.tokens),r.tags.map(t=>t.join('+')).join(' → ')]))+'</div><button id="origin">查看原始主实验轨迹 →</button>'
+ $('origin').onclick=()=>jump('search',late?'evidence':'base','sympy__sympy-15976',late?10:5)
+}
+$('early').onclick=()=>branch(false);$('late').onclick=()=>branch(true)
+$('cf').innerHTML=table(['任务','占位提交轮次','当时自测','模拟放行后验收','此前缺用量'],D.examples.counterfactual.map(r=>[r.num,r.step,r.check,r.passed?'通过':'错误提交',r.unknown]))
+const armLabel={shared:'共享执行',control:'原策略',preview:'片段策略'}
+function experiment(group){
+ const g=D.examples.ground[group],dev=group==='dev'
+ $('newCases').classList.toggle('active',!dev);$('devCases').classList.toggle('active',dev)
+ const memo=dev?'仅列触发的旧题。每组复用历史前三轮，消耗只统计续跑。':'所有新题均入组。未触发的两臂共享整条轨迹，消耗按实际请求去重。'
+ $('groundSummary').innerHTML='<div class="note"><b>'+(dev?'开发诊断':names[g.decision])+'</b>　实际分叉 '+g.split+' / '+g.cases.length+'　用量完整的分叉 '+g.complete.length+'　新增请求 '+g.physical.requests+'　缺用量 '+g.physical.unknown+'　新增 Token '+cost(g.physical.tokens,g.physical.unknown)+'<br>'+memo+'</div>'
+ $('groundTable').innerHTML=table(['策略','最终验收','自主过测','错交','非空补丁','改中参考文件','完整分叉中通过'],['control','preview'].map(a=>{
+ const r=g.stats[a];return [armLabel[a],r.passed+' / '+g.cases.length,r.auto,r.wrong,r.changed,r.hit,g.complete.length?r.complete_passed+' / '+g.complete.length:'—']
+ }))
+ opts('groundTask',g.cases.map((c,i)=>[i,c.task+' · '+(c.split?'独立续跑':'共享执行')]))
+ function inspect(){
+   const c=g.cases[+$('groundTask').value],m=c.focus
+   const why={covered:'已看到候选范围内代码',edited:'已执行编辑',stopped:'已结束',trigger:'未看到候选区域，触发片段对照',no_span:'无可用候选'}
+   $('groundReason').innerHTML='<p>'+why[m.reason]+'。首次编辑前的共同前缀读搜覆盖 '+m.seen+' 行，候选内 '+m.inside+' 行，直接读取候选内 '+m.direct+' 行。</p>'
+   const entries=Object.entries(c.rows)
+   $('groundRows').innerHTML=table(['执行路径','首次编辑','首次过测','最终验收','结束','请求','缺用量','Token','耗时 s'],entries.map(([a,r])=>{
+     const q=dev?r.suffix:{requests:r.attempts,unknown:r.unknown,tokens:r.tokens}
+     return [armLabel[a],r.first_edit||'—',r.checkpoints.find(t=>t.passed)?.step||'—',r.passed?'通过':r.checkpoints.at(-1).rc===124?'验收超时':'未通过',r.end,q.requests,q.unknown,cost(q.tokens,q.unknown),fmt(r.seconds)]
+   }))
+   $('groundSteps').innerHTML=entries.map(([a,r])=>'<p><b>'+armLabel[a]+'</b>　'+r.steps.filter(e=>e.step>c.prefix).map(e=>'<span class="tag '+(r.preview_at.includes(e.step)?'alert':'')+'">'+e.step+' '+(e.tags.join('+')||'无工具')+'</span>').join('')+'</p>').join('')
+ }
+ $('groundTask').onchange=inspect
+ if(dev)$('groundTask').selectedIndex=Math.max(0,g.cases.findIndex(c=>c.task.endsWith('-9698')))
+ inspect()
+}
+$('devCases').onclick=()=>experiment('dev')
+$('newCases').onclick=()=>experiment('fresh')
+reset();choose('contract','summary');branch(false);experiment('fresh');tab(0)
+$('recovery15976').onclick=()=>{branch(false);tab(3)}
+$('reject22456').onclick=()=>{choose('prospective','diff');tab(2)}
+</script></html>

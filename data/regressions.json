@@ -1,0 +1,28 @@
+{
+ "version":"outcome-v1",
+ "cases":[
+ ["search/base/sympy__sympy-15976","noop",[4,5,6,7,8,9,10,11,12]],
+ ["search/evidence/sympy__sympy-15976","noop",[]],
+ ["search/evidence/sympy__sympy-15976","test_repeat",[10,11,12]],
+ ["search/evidence/sympy__sympy-15976","left",[12]],
+ ["delivery/base/sympy__sympy-12489","search_repeat",[6,9,9,10,10,11,11,12,12]],
+ ["guard/evidence/sympy__sympy-16450","missing",[11]],
+ ["guard/evidence/sympy__sympy-16450","dummy",[12]],
+ ["prospective/diff/sympy__sympy-22456","bad_submit",[12]],
+ ["contract/summary/sphinx-doc__sphinx-10673","over",[10]],
+ ["contract/summary/sphinx-doc__sphinx-10673","left",[]],
+ ["contract/empty/sphinx-doc__sphinx-9320","budget",[]],
+ ["contract/summary/sphinx-doc__sphinx-9320","left",[12]],
+ ["drill/pace/sympy__sympy-12489","inspection",[11,12]],
+ ["guard/evidence/follow","comparison",[0,"hold"]],
+ ["contract/empty/summary","comparison",[5,"hold"]],
+ ["prospective/base/diff","comparison",[9,"reject"]],
+ ["guard/evidence/cosil","comparison",[6,"comparison"]],
+ ["cross/evidence/sphinx-doc__sphinx-9698","no_patch",[12]],
+ ["cross/evidence/sphinx-doc__sphinx-7910","bad_submit",[11]],
+ ["cross/evidence/sphinx-doc__sphinx-9591","inner_failure",[7,8]],
+ ["cross/evidence/sphinx-doc__sphinx-7590","inner_failure",[7,8]],
+ ["cross/evidence/sphinx-doc__sphinx-8548","inner_failure",[]],
+ ["cross/plain/cosil","comparison",[6,"comparison"]]
+ ]
+}
